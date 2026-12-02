@@ -1,4 +1,4 @@
-FLUIDIFICATOR 4.3 — supprime les saccades des vidéos (Mac et Windows)
+FLUIDIFICATOR 4.3.1 — supprime les saccades des vidéos (Mac et Windows)
 
 LANCER
   Mac      : double-clic sur « Fluidificator » (ou « Lancer le Fluidificator.command » pour voir le journal)
@@ -23,6 +23,16 @@ CE QUE FAIT LA VERSION 4
   Images manquantes créées par flux optique, sur tous les cœurs ; changements de plan respectés.
   Toutes les pistes son, les sous-titres texte, les chapitres et le titre sont gardés (réglage « Pistes »).
   Avertissements clairs : disque trop petit, vidéo source incomplète ou abîmée.
+
+NOUVEAU DANS LA 4.3.1 : PLUS DE BANDE SOMBRE AU BORD PENDANT LES MOUVEMENTS DE CAMÉRA
+  Beaucoup de vidéos (captures TV, fichiers recadrés) ont un fin liseré noir au bord : 1 à 4 points à gauche, à
+  droite ou en bas. Pendant un panoramique, ce liseré était entraîné dans l'image : une bande sombre de 20 à 50
+  points apparaissait au bord sur les images créées, avec parfois un morceau d'image arraché.
+  Le cadre noir (liseré ou bandes noires) est maintenant mesuré sur chaque paire d'images, mis de côté pendant le
+  calcul, puis remis tel quel : le cadrage ne change pas, rien n'est rogné ni agrandi.
+  Mesuré sur un panoramique à 700 points par seconde avec liseré, contre la vérité : bord de l'image 21 → 31,5 dB,
+  image entière 32,7 → 38,3 dB, dans les quatre qualités. Vidéo sans bord noir : résultat identique au bit près.
+  Vitesse inchangée. Une vidéo déjà fluidifiée avec la bande doit être refaite à partir de l'original.
 
 NOUVEAU DANS LA 4.3 : PLUS SOLIDE, PLUS PRATIQUE (PC À 2 CŒURS ET MAC À 4 CŒURS)
   Plus solide
@@ -145,7 +155,7 @@ LES FICHIERS
   Lancer le Fluidificator.sh       lanceur Linux
   Mesurer la vitesse (.command / .bat)   banc de mesure de la machine (rapport dans essais/)
   essais/                          essais automatiques (pour les mises à jour)
-  Fluidificator_4.3_PC_et_Mac.zip     tout le dossier, à décompresser sur une autre machine
+  Fluidificator_4.3.1_PC_et_Mac.zip     tout le dossier, à décompresser sur une autre machine
 
 NON ESSAYÉ SUR DE VRAIES MACHINES
   Cette version a passé tous ses essais sous Linux (dont la machine virtuelle du Mac), pas encore sous macOS ni

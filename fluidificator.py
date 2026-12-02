@@ -43,7 +43,7 @@ except Exception:                       # Python sans mémoire partagée : trans
     _shm_mod = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "4.3.0"
+VERSION = "4.3.1"
 APP = "Fluidificator"
 # 4.2 — Fluidificator INDÉPENDANT : identité, dossier de données et ports à lui. Il ne s'ouvre plus sur le moteur de
 # l'Atelier Multimédia, ne sert plus de moteur à ses pages, et l'atelier ne le reconnaît plus (donc ne le ferme plus).
@@ -1023,6 +1023,93 @@ class FlowInterp:
             s = cv2.convertScaleAbs(s, alpha=self.alpha)
         return s
 
+    # ── 4.3.1 : liseré et bandes noires au bord de l'image ──
+    # Une image intermédiaire lit ses points là d'où ils viennent ; pendant un mouvement de caméra, ceux du bord
+    # viennent de hors du cadre, où le point du bord est répété. Si ce bord est un liseré noir (1 à 4 points laissés
+    # par une capture ou un recadrage) ou une bande noire, c'est du noir qui entrait dans l'image : une bande sombre
+    # de 20 à 50 points à chaque panoramique, avec des morceaux d'image arrachés. Le cadre noir est donc mesuré,
+    # rempli par le bord de l'image utile le temps du calcul, puis remis tel quel dans l'image produite.
+
+    def _bord1(self, S, axis):
+        """Largeur du bord noir d'une bande S dont la 1re ligne (axis=1) ou colonne (axis=0) est le bord de l'image.
+        None : tout est sombre jusqu'à la limite, impossible de conclure."""
+        k = float(BORD_NOIR / self.alpha)
+        moy = cv2.reduce(S, axis, cv2.REDUCE_AVG, dtype=cv2.CV_32F).ravel()
+        mx = cv2.reduce(S, axis, cv2.REDUCE_MAX).ravel()
+        clair = np.nonzero((moy > k) | (mx > BORD_MAX_PT * k))[0]
+        if not len(clair):
+            return None
+        n = int(clair[0])
+        for _ in range(2):                       # lignes de transition, à moitié noires (bord entre deux points)
+            if n + 2 < len(moy) and moy[n] < BORD_DEMI * moy[n + 2]:
+                n += 1
+        return n
+
+    def _bords(self, Y):
+        """Bords noirs (gauche, droite, haut, bas) d'une image, en points de luminance."""
+        H, W = Y.shape
+        out = []
+        for lim, axis, cut in ((W // 4, 0, lambda n: Y[:, :n]), (W // 4, 0, lambda n: Y[:, W - n:][:, ::-1]),
+                               (H // 4, 1, lambda n: Y[:n]), (H // 4, 1, lambda n: Y[H - n:][::-1])):
+            v = self._bord1(np.ascontiguousarray(cut(min(16, lim))), axis)
+            if v is None and lim > 16:           # plus de 16 points noirs : vraie bande noire, on regarde plus loin
+                v = self._bord1(np.ascontiguousarray(cut(lim)), axis)
+            out.append(v)
+        return out
+
+    def cadre(self, PA, PB):
+        """Cadre noir commun aux deux images : (gauche, droite, haut, bas) en points pairs, ou None s'il n'y en a pas.
+        Un bord qui n'a pas la même largeur dans les deux images n'est pas un cadre (zone sombre du décor qui bouge) :
+        il est laissé tel quel, comme avant la 4.3.1."""
+        if not BORDS:
+            return None
+        m = []
+        for x, y in zip(self._bords(PA[0]), self._bords(PB[0])):
+            if x is None or y is None:
+                n = 0
+            elif max(x, y) > 16:                 # bande noire épaisse : exactement la même dans les deux images
+                n = x if x == y else 0
+            else:                                # liseré : à 2 points près (ligne de transition plus ou moins nette)
+                n = max(x, y) if abs(x - y) <= 2 else 0
+            m.append((n + 1) // 2 * 2)
+        return tuple(m) if any(m) else None
+
+    def _plein(self, P, m):
+        """Plans Y, U, V dont le cadre noir est remplacé par le bord de l'image utile (copies : la source est gardée)."""
+        l, r, t, b = m
+        out = []
+        for i, p in enumerate(P):
+            if i:
+                l, r, t, b = m[0] // 2, m[1] // 2, m[2] // 2, m[3] // 2
+            h, w = p.shape
+            out.append(cv2.copyMakeBorder(np.ascontiguousarray(p[t:h - b, l:w - r]), t, b, l, r, cv2.BORDER_REPLICATE))
+        return out
+
+    def _rend(self, out, src, m):
+        """Remet dans l'image produite le cadre noir de l'image source."""
+        l, r, t, b = m
+        for i, (o, s) in enumerate(zip(self.planes(out), self.planes(src))):
+            if i == 1:
+                l, r, t, b = m[0] // 2, m[1] // 2, m[2] // 2, m[3] // 2
+            h, w = o.shape
+            if l:
+                o[:, :l] = s[:, :l]
+            if r:
+                o[:, w - r:] = s[:, w - r:]
+            if t:
+                o[:t] = s[:t]
+            if b:
+                o[h - b:] = s[h - b:]
+        return out
+
+    def _sans_cadre(self, a, b):
+        """Plans des deux images prêts pour le calcul, et le cadre noir à remettre ensuite (None : aucun)."""
+        PA, PB = self.planes(a), self.planes(b)
+        m = self.cadre(PA, PB)
+        if m:
+            PA, PB = self._plein(PA, m), self._plein(PB, m)
+        return PA, PB, m
+
     def flows(self, sa, sb):
         """Flux A→B et B→A (None si déduit de A→B : préréglages « fwd »)."""
         f01 = self.dis.calc(sa, sb, None)
@@ -1030,10 +1117,14 @@ class FlowInterp:
 
     def run(self, a, b, ts):
         """Images intermédiaires aux instants ts (0–1) entre a et b : liste d'octets."""
-        PA, PB = self.planes(a), self.planes(b)
+        PA, PB, m = self._sans_cadre(a, b)
         sa, sb = self.small(PA[0]), self.small(PB[0])
         f01, f10 = self.flows(sa, sb)
-        return [self.interp(PA, PB, f01, f10, t).tobytes() for t in ts]
+        outs = [self.interp(PA, PB, f01, f10, t) for t in ts]
+        if m:
+            for t, o in zip(ts, outs):
+                self._rend(o, a if t < 0.5 else b, m)
+        return [o.tobytes() for o in outs]
 
     def broken(self, sa, sb, f01, floor=None):
         """4.0 — garde-fou : vrai si le mouvement calculé n'explique pas le changement entre les deux images
@@ -1058,7 +1149,7 @@ class FlowInterp:
         """Comme run(), mais écrit chaque image dans outs[i] (tableau numpy, mémoire partagée).
         Renvoie True si la paire est une coupe : les images produites sont alors des copies de a ou de b.
         guard=False : pas de changement brusque vu par le fil principal — seule une différence énorme compte."""
-        PA, PB = self.planes(a), self.planes(b)
+        PA, PB, m = self._sans_cadre(a, b)
         sa, sb = self.small(PA[0]), self.small(PB[0])
         f01, f10 = self.flows(sa, sb)
         if self.broken(sa, sb, f01, None if guard else CUT_BIG):
@@ -1067,6 +1158,8 @@ class FlowInterp:
             return True
         for t, o in zip(ts, outs):
             self.interp(PA, PB, f01, f10, t, o)
+            if m:
+                self._rend(o, a if t < 0.5 else b, m)
         return False
 
     def interp(self, PA, PB, f01, f10, t, out=None):
@@ -1132,27 +1225,34 @@ class FlowInterpGPU(FlowInterp):
             os._exit(3)
         if test == "erreur":
             raise cv2.error("erreur OpenCL simulée")
-        PA = [cv2.UMat(np.ascontiguousarray(p)) for p in self.planes(a)]
-        PB = [cv2.UMat(np.ascontiguousarray(p)) for p in self.planes(b)]
+        PA, PB, m = self._sans_cadre(a, b)                       # 4.3.1 : cadre noir retiré avant le calcul
+        PA = [cv2.UMat(np.ascontiguousarray(p)) for p in PA]
+        PB = [cv2.UMat(np.ascontiguousarray(p)) for p in PB]
         sa, sb = self.small(PA[0]), self.small(PB[0])
         f01, f10 = self.flows(sa, sb)
-        return PA, PB, sa, sb, f01, f10
+        return PA, PB, sa, sb, f01, f10, m
 
     def run(self, a, b, ts):
-        PA, PB, sa, sb, f01, f10 = self._prep(a, b)
-        return [self.uinterp(PA, PB, f01, f10, t).tobytes() for t in ts]
+        PA, PB, sa, sb, f01, f10, m = self._prep(a, b)
+        outs = [self.uinterp(PA, PB, f01, f10, t) for t in ts]
+        if m:
+            for t, o in zip(ts, outs):
+                self._rend(o, a if t < 0.5 else b, m)
+        return [o.tobytes() for o in outs]
 
     def broken(self, sa, sb, f01, floor=None):
         return self._broken(sa, sb, cv2.add(self.ugrid, f01), floor)
 
     def run_into(self, a, b, ts, outs, guard=True):
-        PA, PB, sa, sb, f01, f10 = self._prep(a, b)
+        PA, PB, sa, sb, f01, f10, m = self._prep(a, b)
         if self.broken(sa, sb, f01, None if guard else CUT_BIG):
             for t, o in zip(ts, outs):
                 o[:] = np.frombuffer(a if t < 0.5 else b, self.dt, self.size)
             return True
         for t, o in zip(ts, outs):
             self.uinterp(PA, PB, f01, f10, t, o)
+            if m:
+                self._rend(o, a if t < 0.5 else b, m)
         return False
 
     def uinterp(self, PA, PB, f01, f10, t, out=None):
@@ -1187,6 +1287,10 @@ WATCHDOG = float(os.environ.get("FLUID_WATCHDOG", "40"))   # s sans réponse d'u
 CUT_MIN = 9.0         # 4.0 — garde-fou : écart moyen (niveaux 0–255) en dessous duquel on ne soupçonne rien
 CUT_BIG = 34.0        # …sauf écart énorme : alors le garde-fou est consulté même sans changement brusque repéré
 STALL = float(os.environ.get("FLUID_STALL", "120"))   # 4.1 : s sans réponse du décodeur ou de l'encodeur → arrêt forcé
+BORDS = os.environ.get("FLUID_BORDS", "1") != "0"   # 4.3.1 : cadre noir retiré avant le calcul (0 : comme la 4.3.0)
+BORD_NOIR = 20.0      # …ligne ou colonne noire : moyenne sous ce niveau (0–255)
+BORD_MAX_PT = 3.2     # …et aucun point au-dessus de 3,2 fois ce niveau (64)
+BORD_DEMI = 0.6       # …ligne de transition : moins de 60 % de la luminosité de sa deuxième voisine
 CUT_RATIO = 0.6       # …et part de cet écart qui doit rester après compensation du mouvement pour conclure à une coupe
 
 

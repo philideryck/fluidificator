@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite d'essais du Fluidificator 4.3 (ligne de commande + serveur local).
+"""Suite d'essais du Fluidificator 4.3.1 (ligne de commande + serveur local).
 
     python3 run_tests41.py [chemin/vers/fluidificator.py] [filtre]      ("" pour le chemin par défaut : ../fluidificator.py)
     filtre : texte que le nom de l'essai doit contenir ; plusieurs filtres séparés par | (« 4.1|4.2 »)
@@ -28,6 +28,7 @@ ENV = dict(os.environ, XDG_DATA_HOME=os.path.join(WORK, "data"), APP_NO_BROWSER=
            FLUID_NOTIFY_MIN="99999")
 sys.path.insert(0, HERE)
 import psnr as PS  # noqa: E402
+import numpy as np  # noqa: E402
 
 RES = []
 
@@ -667,6 +668,36 @@ def _():
             srv.wait(timeout=10)
         except Exception:
             srv.kill()
+
+
+# ───────────── 4.3.1 : liseré noir au bord de l'image ─────────────
+@test("4.3.1 · liseré noir : pas de bande sombre en panoramique")
+def _():
+    d = os.path.join(WORK, "lisere")
+    os.makedirs(d, exist_ok=True)
+    img, v50, s25 = (os.path.join(d, n) for n in ("large.png", "verite50.mp4", "src25.mp4"))
+    ff("-i", truth("verite50"), "-vf", "select='eq(n,20)+eq(n,120)',tile=2x1", "-frames:v", "1", img)
+    lis = ("drawbox=x=0:y=0:w=1:h=ih:color=black@0.6:t=fill,drawbox=x=iw-3:y=0:w=3:h=ih:color=black:t=fill,"
+           "drawbox=x=0:y=ih-4:w=iw:h=4:color=black:t=fill")
+    ff("-loop", "1", "-framerate", "50", "-i", img, "-t", "2", "-vf",
+       "crop=1280:720:'40+t*600':0," + lis + ",format=yuv420p", "-c:v", "libx264", "-crf", "10", "-preset", "fast", v50)
+    ff("-i", v50, "-vf", "select='not(mod(n,2))',setpts=N/25/TB", "-r", "25", "-c:v", "libx264", "-crf", "10",
+       "-preset", "fast", s25)
+    V = PS.frames(v50, 1280, 720)
+    res = {}
+    for mode in ("0", "1"):
+        txt, out, rc = fluid(s25, "--fps", "50", "--forcer", env=dict(ENV, FLUID_BORDS=mode))
+        assert rc == 0 and out, txt[-500:]
+        A = PS.frames(out, 1280, 720)
+        k = range(5, min(len(A), len(V)) - 5, 2)                       # images créées
+        res[mode] = (float(np.mean([PS.psnr(A[i][:, -60:], V[i][:, -60:]) for i in k])),
+                     float(np.mean([A[i][:, -30:-4].mean() - V[i][:, -30:-4].mean() for i in k])),
+                     float(np.mean([np.abs(A[i][:, -3:] - V[i][:, -3:]).mean() for i in k])))
+    (p0, d0, _), (p1, d1, c1) = res["0"], res["1"]
+    assert p1 >= p0 + 5 and p1 >= 26, "bord droit %.1f dB (4.3.0 : %.1f)" % (p1, p0)
+    assert abs(d1) < 2.5, "bord encore assombri de %.1f niveaux" % -d1
+    assert c1 < 6, "liseré d'origine non remis (écart %.1f)" % c1
+    return "bord %.1f → %.1f dB, assombrissement %.1f → %.1f niveaux" % (p0, p1, -d0, -d1)
 
 
 # ───────────── 4.3 : pause, reprise après un arrêt, restes, dépôt sans copie, fin de file ─────────────
