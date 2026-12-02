@@ -1,0 +1,22 @@
+#!/bin/bash
+# Fluidificator (indépendant) — démarre l'appli en arrière-plan, sans fenêtre de Terminal ; elle ouvre sa fenêtre
+# dans Chrome ou Edge. Toujours son propre moteur, ses propres ports (8790…) : aucun lien avec l'Atelier Multimédia.
+APP="$(cd "$(dirname "$0")/../.." && pwd)"
+DIR="$(dirname "$APP")"
+LOG="$HOME/Library/Logs/fluidificator.log"
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+PY=""
+for c in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1; then
+    PY="$c"; break
+  fi
+done
+if [ -z "$PY" ]; then
+  osascript -e 'display dialog "Python 3 est nécessaire au Fluidificator.\n\nPour l’installer : ouvrez le Terminal et tapez :\n    xcode-select --install\npuis relancez « Fluidificator »." with title "Fluidificator" buttons {"OK"} default button 1 with icon caution' >/dev/null 2>&1
+  exit 0
+fi
+echo "$(date '+%F %T') lancement ($PY)" >> "$LOG"
+if ! "$PY" "$DIR/fluidificator.py" >> "$LOG" 2>&1; then
+  osascript -e 'display notification "Le Fluidificator n’a pas démarré (voir ~/Library/Logs/fluidificator.log)." with title "Fluidificator"' >/dev/null 2>&1
+fi
+exit 0

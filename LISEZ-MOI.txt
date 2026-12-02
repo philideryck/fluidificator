@@ -1,0 +1,153 @@
+FLUIDIFICATOR 4.3 — supprime les saccades des vidéos (Mac et Windows)
+
+LANCER
+  Mac      : double-clic sur « Fluidificator » (ou « Lancer le Fluidificator.command » pour voir le journal)
+  Windows  : double-clic sur « Lancer le Fluidificator.bat »
+  L'appli s'ouvre dans sa fenêtre (Chrome ou Edge). Pour l'arrêter : bouton « Quitter ».
+  Au premier lancement, le moteur de calcul (numpy + OpenCV) et, s'il manque, FFmpeg s'installent seuls :
+  1 à 2 minutes, connexion Internet nécessaire, aucun droit administrateur.
+
+S'EN SERVIR
+  1. « Choisir des vidéos… » ou glisser-déposer des fichiers (ou un dossier entier).
+  2. Chaque vidéo reçoit son diagnostic : « À fluidifier » (et pourquoi) ou « Déjà fluide » (elle sera ignorée).
+  3. « Aperçu avant/après » pour juger sur 6 secondes, puis « Fluidifier ».
+  Le résultat s'appelle NOM_fluide50.mp4 ou NOM_fluide60.mp4, à côté de l'original. Rien n'est jamais écrasé.
+  Pendant le traitement : « Pause » suspend sans rien perdre, « Arrêter » abandonne.
+  Raccourcis : Ctrl+O choisir · Ctrl+Entrée fluidifier · P ou Espace pause · ? réglages avancés (⌘ sur Mac).
+
+CE QUE FAIT LA VERSION 4
+  Cadence d'origine retrouvée : une vidéo à 25 ou 50 images par seconde enregistrée en 30 ou 60 (capture d'un
+  boîtier TV, film diffusé en 60) contient des images répétées ; les retirer ne suffisait pas, le mouvement restait
+  saccadé. Les images sont maintenant replacées à leur vrai instant. Le diagnostic le dit :
+  « 25 i/s d'origine répétées dans un fichier à 30 i/s ».
+  Images manquantes créées par flux optique, sur tous les cœurs ; changements de plan respectés.
+  Toutes les pistes son, les sous-titres texte, les chapitres et le titre sont gardés (réglage « Pistes »).
+  Avertissements clairs : disque trop petit, vidéo source incomplète ou abîmée.
+
+NOUVEAU DANS LA 4.3 : PLUS SOLIDE, PLUS PRATIQUE (PC À 2 CŒURS ET MAC À 4 CŒURS)
+  Plus solide
+  - Reprise après un arrêt. Si l'appli s'arrête en plein travail (Terminal fermé, coupure de courant, ordinateur
+    éteint, plantage), le lancement suivant propose « Reprendre » : les vidéos qui restaient reviennent dans la file
+    avec leurs choix (extrait, 720p, forcé) et le traitement repart. Les diagnostics déjà faits sont mémorisés :
+    une liste d'épisodes est prête tout de suite.
+  - Plus de restes. Le fichier « .encours.mp4 » et la mémoire laissés par un arrêt brutal sont supprimés au lancement
+    suivant. Les restes plus anciens sont signalés dans l'explorateur (« 🧹 traitement inachevé ici · Supprimer »).
+  - Fermer le Terminal pendant un traitement ne l'arrête plus. Relancer l'appli pendant un traitement ne l'arrête
+    plus non plus : la fenêtre de l'appli en cours est simplement rouverte.
+  - Place sur le disque vérifiée pour TOUTE la file avant de lancer (« ≈ 14 Go · 21 Go libres »), avec confirmation
+    si elle manque. Vidéo source disparue (disque débranché) : message clair au lieu d'une erreur FFmpeg.
+  - « Ce qui limite » corrigé dans le journal : jusqu'à la 4.2.3, « l'encodeur (50 % du temps) » était annoncé alors
+    que l'encodeur suivait sans peine et que le calcul limitait.
+  Plus pratique
+  - Pause / Reprendre (bouton, P ou Espace) : l'ordinateur redevient disponible en une ou deux secondes, la reprise
+    continue à l'image près.
+  - Glisser-déposer sans copie : la vidéo déposée est retrouvée sur le disque (dossiers déjà utilisés) et traitée à
+    sa place, résultat à côté de l'original. La copie de plusieurs Go ne sert plus que si elle reste introuvable.
+  - Avancement de toute la file : « Vidéo 3 / 9 · 37 % · reste ≈ 2 h 40 · fin vers 01:15 », barre en bas de la
+    fenêtre et pourcentage dans le titre (visible dans le Dock ou la barre des tâches).
+  - « À la fin : mettre en veille / éteindre » l'ordinateur une fois la file terminée (60 s pour annuler ; valable
+    pour la file en cours seulement).
+  - Réglages essentiels en bas, les autres dans « ⚙ Avancé » ; raccourcis clavier.
+  Les deux machines de référence
+  - PC à 2 cœurs : 2 processus de calcul, encodage par la puce vidéo ou x264 rapide, 720p proposé (4.2.3). Nouveau :
+    « Cœurs utilisés : 1 » ou « Pause » pour garder le PC disponible.
+  - Mac : un Mac Apple Silicon (M1…) annonce 8 cœurs, dont 4 rapides et 4 économes, nettement plus lents.
+    Auto garde 7 processus de calcul, comme avant ; « Cœurs utilisés : cœurs rapides seulement (4) » laisse le Mac
+    plus frais et plus disponible. Le banc « Mesurer la vitesse » mesure maintenant les deux sur le vrai Mac.
+  La vitesse de calcul elle-même est inchangée par rapport à la 4.2.3.
+
+NOUVEAU DANS LA 4.2.3 : PC À 2 CŒURS (poste Acer)
+  Une vidéo plus grande que 720p affiche un bouton « ⚡ En 720p : ≈ durée » sur un PC à 2 cœurs. Un clic : cette
+  vidéo seule sera traitée en 720p, environ 1,5× plus vite (41 → 60 images/s mesuré sur 2 cœurs), image un peu
+  moins fine. « ↩ Revenir à 1080p » annule. Rien n'est imposé : sans clic, la définition d'origine est gardée.
+  Le banc « Mesurer la vitesse » mesure aussi ce gain (ligne « définition 720p »).
+  Reprend aussi les corrections faites sur l'Acer :
+  - 4.2.1 : plantage en qualité Maximale avec numpy 2 (« cv::remap … Assertion failed ») corrigé ; réglages repris
+    d'une ancienne version en Maximale ou Ultra-propre ramenés une fois à Équilibrée sur 2 cœurs ; les lanceurs .bat
+    trouvent le Python du gestionnaire d'installation Windows (pythoncore) ;
+  - 4.2.2 : le banc rejoue les réglages par défaut à la fin et dit si le PC a ralenti en route (chauffe, antivirus,
+    Windows Update), partie « 5) STABILITÉ DE LA MACHINE ».
+
+NOUVEAU DANS LA 4.2 : UN FLUIDIFICATOR INDÉPENDANT
+  Il ne dépend plus de l'Atelier Multimédia, et l'atelier ne dépend plus de lui :
+  - il démarre toujours son propre moteur, même si l'atelier est ouvert (jusqu'à la 4.1, il s'ouvrait sur le moteur
+    de l'atelier, qui tournait encore en 3.9) ;
+  - ses ports sont à lui (8790 et suivants ; l'atelier garde 8765) : les deux peuvent tourner en même temps, et
+    l'atelier ne peut plus le fermer ;
+  - ses réglages et ses caches sont à lui (dossier « Fluidificator autonome ») ; au premier lancement, il reprend
+    vos réglages, le moteur optique et FFmpeg déjà installés, sans rien retélécharger ni modifier côté atelier ;
+  - il ne sert plus de moteur aux pages de l'atelier (les pages file:// sont refusées).
+
+NOUVEAU DANS LA 4.1.1
+  PC à 2 cœurs : encodage par la puce vidéo via Media Foundation (Windows 10 et 11, cartes Intel, AMD ou NVIDIA)
+  quand Quick Sync / AMF / NVENC ne répondent pas ; décodage par la puce vidéo pour toutes les vidéos sur 2 à 4
+  cœurs ; fenêtre rafraîchie moins souvent pendant un traitement. Sur 2 cœurs, x264 prenait 37 % du processeur.
+  À chaque traitement, le journal dit ce qui limite la vitesse (calcul, encodeur, décodage).
+  « Mesurer la vitesse » (.command sur Mac, .bat sur PC) : banc complet de la machine, rapport dans essais/.
+
+NOUVEAU DANS LA 4.1 (plus rapide, plus solide)
+  « Ultra-propre » 1,3 fois plus rapide, résultat identique.
+  Sur une machine à 4 cœurs au plus sans encodeur matériel, encodage rapide automatique.
+  Plusieurs vidéos ajoutées d'un coup : diagnostics menés deux par deux sur les machines à 8 cœurs et plus.
+  Un FFmpeg qui ne répond plus (fichier abîmé, disque débranché, encodeur matériel figé) est arrêté au bout de
+  2 minutes avec un message clair, au lieu de bloquer l'appli ; « Annuler » agit immédiatement dans tous les cas.
+  Processus de calcul arrêté par le système (mémoire pleine) : nouvel essai seul avec moitié moins de cœurs.
+  Décodage matériel en échec : nouvel essai seul en décodage logiciel.
+  La réserve d'images s'adapte à la mémoire de la machine (4K 10 bits sur un ordinateur à 4 ou 8 Go).
+  Si le fichier de destination est occupé (ouvert dans un lecteur sous Windows), le résultat est gardé sous
+  NOM_fluide60_2.mp4 au lieu d'être perdu.
+
+LES RÉGLAGES (en bas de la fenêtre)
+  Cadence          Auto : 50 i/s pour une origine à 25 ou 50, 60 i/s sinon · « Comme la source » : cadence d'origine
+  Mouvement        Rapide · Équilibrée (conseillé) · Maximale · Ultra-propre (lente, bords d'objets plus nets)
+  Définition       réduire accélère beaucoup les vidéos 4K
+  Format           H.264 (se lit partout) · HEVC (fichiers deux fois plus légers)
+  Enregistrer      à côté de l'original · Films › Fluidificator · un dossier au choix
+  À la fin         rien · mettre en veille · éteindre (pour la file en cours)
+  ⚙ Avancé :
+  Calcul           Auto (carte graphique seulement si elle accélère) · Processeur seul · Carte graphique
+  Cœurs utilisés   Auto · cœurs rapides seulement (Mac Apple Silicon) · un nombre
+  Image            Standard · Haute
+  Encodage logiciel  Auto · Rapide · Normal (sans effet avec une puce vidéo)
+  Images figées    Retirer (conseillé) · Conserver
+  Cadence d'origine  Retrouver (conseillé) · Ne pas recaler
+  Pistes           Toutes · Son principal
+  Notification     à la fin des traitements longs · jamais
+
+ET L'ATELIER MULTIMÉDIA ?
+  Aucun lien depuis la 4.2. L'atelier garde sa propre copie du Fluidificator (outil « Vitesse & fluidité »), avec ses
+  réglages, son moteur et son adresse ; ce Fluidificator-ci est complet à lui seul.
+  Données : Mac ~/Library/Application Support/Fluidificator autonome · Windows %LOCALAPPDATA%\Fluidificator autonome
+
+CE QU'IL FAUT
+  Python 3.8 ou plus récent (le lanceur Windows propose de l'installer).
+  FFmpeg : installé seul au premier lancement sur Mac et Windows ; sinon
+    Mac : brew install ffmpeg        Windows : winget install Gyan.FFmpeg
+
+EN LIGNE DE COMMANDE
+  python3 fluidificator.py film.mp4                    traite la vidéo si elle en a besoin
+  python3 fluidificator.py --mesure                    banc de mesure de la machine
+  python3 fluidificator.py film.mp4 --analyse          diagnostic seul
+  python3 fluidificator.py dossier --forcer --fps 60   tout le dossier, même les vidéos déjà fluides
+  python3 fluidificator.py film.mp4 --coeurs 4         4 processus de calcul (ou « rapides » sur Mac Apple Silicon)
+  python3 fluidificator.py --help                      toutes les options
+  (sous Windows : py au lieu de python3)
+
+EN CAS DE SOUCI
+  Bouton « Journal » dans l'appli ; fichier fluidificator.log dans ce dossier.
+  Mac : ~/Library/Logs/fluidificator.log quand l'appli est lancée par « Fluidificator ».
+
+LES FICHIERS
+  fluidificator.py                 toute l'appli (un seul fichier)
+  Fluidificator (.app)             lanceur Mac, sans fenêtre de Terminal
+  Lancer le Fluidificator.command  lanceur Mac avec le journal à l'écran
+  Lancer le Fluidificator.bat      lanceur Windows
+  Lancer le Fluidificator.sh       lanceur Linux
+  Mesurer la vitesse (.command / .bat)   banc de mesure de la machine (rapport dans essais/)
+  essais/                          essais automatiques (pour les mises à jour)
+  Fluidificator_4.3_PC_et_Mac.zip     tout le dossier, à décompresser sur une autre machine
+
+NON ESSAYÉ SUR DE VRAIES MACHINES
+  Cette version a passé tous ses essais sous Linux (dont la machine virtuelle du Mac), pas encore sous macOS ni
+  sous Windows directement. Si un traitement échoue, le journal dit pourquoi ; l'appli revient d'elle-même aux
+  méthodes de la version 3 (transport classique, processeur, encodeur logiciel).
