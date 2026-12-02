@@ -1,4 +1,4 @@
-# Essais du Fluidificator 4.3.3
+# Essais du Fluidificator 4.3.4
 
 Tout se lance depuis ce dossier ; rien n'est écrit ailleurs que dans `t720/` (vidéos d'essai, fabriquées une fois) et un dossier temporaire.
 

@@ -1,4 +1,4 @@
-FLUIDIFICATOR 4.3.3 — supprime les saccades des vidéos (Mac et Windows)
+FLUIDIFICATOR 4.3.4 — supprime les saccades des vidéos (Mac et Windows)
 
 LANCER
   Mac      : double-clic sur « Fluidificator » (ou « Lancer le Fluidificator.command » pour voir le journal)
@@ -24,6 +24,10 @@ CE QUE FAIT LA VERSION 4
   Toutes les pistes son, les sous-titres texte, les chapitres et le titre sont gardés (réglage « Pistes »).
   Avertissements clairs : disque trop petit, vidéo source incomplète ou abîmée.
 
+NOUVEAU DANS LA 4.3.4 : GARDE-FOU PLUS RAPIDE
+  Le garde-fou ne retouche plus que la zone concernée au lieu de l'image entière : résultat identique, surcoût
+  ramené de 40 % à environ 20 % sur un générique très animé (16 s d'original : 12 s en 4.3.0, 14 à 15 s ici).
+
 NOUVEAU DANS LA 4.3.3 : ZOOM ET VOLET TRÈS RAPIDES
   Pendant un zoom ou un volet très rapide, une image créée pouvait encore être rapiécée (bords déchirés) : la part
   ratée restait juste sous le seuil de la 4.3.2. Toute l'image est maintenant reprise de l'origine dès que 25 % de
@@ -39,7 +43,7 @@ NOUVEAU DANS LA 4.3.2 : PLUS DE MORCEAUX D'IMAGE ARRACHÉS
   - Bord de l'image pendant un panoramique : ce qui apparaît n'existe que dans une des deux images d'origine ;
     seule celle-là est utilisée, au lieu d'un mélange avec le bord répété de l'autre (bord 28 → 31,5 dB).
   Dans les quatre qualités, y compris « Ultra-propre ». Mesuré sur un générique de 33 s : 125 images sur 1 644
-  retouchées, 0,5 % de la surface en moyenne ; traitement 15 à 30 % plus long sur cette vidéo. Sur la scène de
+  retouchées, 0,5 % de la surface en moyenne ; traitement plus long (voir 4.3.4). Sur la scène de
   référence des essais : Équilibrée inchangée, Ultra-propre 38,0 → 37,9 dB.
   Limite connue : un objet qui tourne vite sur lui-même peut encore montrer un contour irrégulier.
 
@@ -174,7 +178,7 @@ LES FICHIERS
   Lancer le Fluidificator.sh       lanceur Linux
   Mesurer la vitesse (.command / .bat)   banc de mesure de la machine (rapport dans essais/)
   essais/                          essais automatiques (pour les mises à jour)
-  Fluidificator_4.3.3_PC_et_Mac.zip     tout le dossier, à décompresser sur une autre machine
+  Fluidificator_4.3.4_PC_et_Mac.zip     tout le dossier, à décompresser sur une autre machine
 
 NON ESSAYÉ SUR DE VRAIES MACHINES
   Cette version a passé tous ses essais sous Linux (dont la machine virtuelle du Mac), pas encore sous macOS ni

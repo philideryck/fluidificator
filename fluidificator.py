@@ -43,7 +43,7 @@ except Exception:                       # Python sans mémoire partagée : trans
     _shm_mod = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "4.3.3"
+VERSION = "4.3.4"
 APP = "Fluidificator"
 # 4.2 — Fluidificator INDÉPENDANT : identité, dossier de données et ports à lui. Il ne s'ouvre plus sur le moteur de
 # l'Atelier Multimédia, ne sert plus de moteur à ses pages, et l'atelier ne le reconnaît plus (donc ne le ferme plus).
@@ -1211,15 +1211,27 @@ class FlowInterp:
         m = masque(e)
         if ex is not None:                       # …sauf s'il touche une zone ratée : c'est le même objet, repris en entier
             m = cv2.max(m, cv2.min(masque(e0), cv2.dilate(m, self._gk2)))
+        # seule la zone touchée est retouchée (le plus souvent une petite partie de l'image)
+        ys, xs = np.nonzero(cv2.compare(m, 0.004, cv2.CMP_GT))
+        if not len(ys):
+            return out
+        fx0, fx1 = xs.min() / float(self.fw), (xs.max() + 1.0) / self.fw
+        fy0, fy1 = ys.min() / float(self.fh), (ys.max() + 1.0) / self.fh
         hi = float((1 << self.bits) - 1)
         for o, n in zip(O, N):
             h, w = o.shape
-            M = cv2.resize(m, (w, h), interpolation=L)
+            x0, x1 = int(fx0 * w), min(w, int(math.ceil(fx1 * w)))
+            y0, y1 = int(fy0 * h), min(h, int(math.ceil(fy1 * h)))
+            # carte du raccord à la taille du plan, calculée pour cette zone seulement
+            mx = (np.arange(x0, x1, dtype=np.float32) + 0.5) * (self.fw / float(w)) - 0.5
+            my = (np.arange(y0, y1, dtype=np.float32) + 0.5) * (self.fh / float(h)) - 0.5
+            M = cv2.remap(m, np.tile(mx, (y1 - y0, 1)), np.tile(my[:, None], (1, x1 - x0)), L, borderMode=R)
+            d, nn = o[y0:y1, x0:x1], np.ascontiguousarray(n[y0:y1, x0:x1])
             if self.bits <= 8:
-                cv2.blendLinear(np.ascontiguousarray(n), o.copy(), M, 1.0 - M + 1e-6, dst=o)
+                d[:] = cv2.blendLinear(nn, np.ascontiguousarray(d), M, 1.0 - M + 1e-6)
             else:
-                y = cv2.blendLinear(n.astype(np.float32), o.astype(np.float32), M, 1.0 - M + 1e-6)
-                o[:] = np.clip(y + 0.5, 0, hi).astype(self.dt)
+                y = cv2.blendLinear(nn.astype(np.float32), d.astype(np.float32), M, 1.0 - M + 1e-6)
+                d[:] = np.clip(y + 0.5, 0, hi).astype(self.dt)
         return out
 
     def flows(self, sa, sb):
