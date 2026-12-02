@@ -43,7 +43,7 @@ except Exception:                       # Python sans mémoire partagée : trans
     _shm_mod = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "4.3.1"
+VERSION = "4.3.2"
 APP = "Fluidificator"
 # 4.2 — Fluidificator INDÉPENDANT : identité, dossier de données et ports à lui. Il ne s'ouvre plus sur le moteur de
 # l'Atelier Multimédia, ne sert plus de moteur à ses pages, et l'atelier ne le reconnaît plus (donc ne le ferme plus).
@@ -976,6 +976,8 @@ class FlowInterp:
         self.grid = np.dstack((fx, fy)).astype(np.float32)
         self.PY = self._plane_setup(W, H, fx, fy)
         self.PC = self._plane_setup(self.cw, self.ch, fx, fy)
+        self._gk = np.ones((7, 7), np.uint8)
+        self._gk2 = np.ones((41, 41), np.uint8)
 
     def _plane_setup(self, w, h, fx, fy):
         # grille basse résolution exprimée en coordonnées pleine résolution : resize(flux·s + LG) = grille + flux,
@@ -1110,6 +1112,113 @@ class FlowInterp:
             PA, PB = self._plein(PA, m), self._plein(PB, m)
         return PA, PB, m
 
+    # ── 4.3.2 : garde-fou local ──
+    # Quand un objet entre vite dans l'image (ou en sort, ou passe devant un autre), le mouvement calculé est faux à
+    # cet endroit : l'image créée y montrait des morceaux arrachés. Les deux images source, amenées à l'instant t,
+    # doivent se ressembler ; là où elles ne se ressemblent pas, on garde l'image d'origine la plus proche (l'objet
+    # avance à la cadence d'origine à cet endroit seulement, entier), avec un raccord progressif. Si plus de
+    # GARDE_TOUT de l'image est concerné (zoom très rapide, flash), toute l'image est reprise de l'origine.
+    _s = None                                    # (sa, sb, plans A, plans B) de la paire en cours de calcul
+
+    def _hors(self, Ft):
+        """Points de l'image créée (grille du flux) dont la lecture dans une image source tombe hors de l'image."""
+        x = self.grid[..., 0] + Ft[..., 0]
+        y = self.grid[..., 1] + Ft[..., 1]
+        return (x < -0.5) | (x > self.fw - 0.5) | (y < -0.5) | (y > self.fh - 0.5)
+
+    def _entrant(self, out, Ft0, Ft1, maps=None):
+        """Bord où l'image entre ou sort (panoramique, zoom) : ce qui apparaît n'existe que dans une des deux images
+        source ; l'autre n'y a que son bord répété, qui bavait sur l'image créée. On n'y garde que la bonne."""
+        if self._s is None or not GARDE:
+            return None
+        h0, h1 = self._hors(Ft0), self._hors(Ft1)
+        ex = h0 != h1
+        if not ex.any():
+            return None
+        NA, NB = self._s[2], self._s[3]
+        L, R = cv2.INTER_LINEAR, cv2.BORDER_REPLICATE
+        fw, fh = self.fw, self.fh
+        cols, rows = ex.any(0), ex.any(1)
+        zones = []                               # bandes (x0, x1, y0, y1) en fraction de l'image, une par côté touché
+        c = np.nonzero(cols[:fw // 2])[0]
+        if len(c):
+            zones.append((0.0, (c[-1] + 3.0) / fw, 0.0, 1.0))
+        c = np.nonzero(cols[fw // 2:])[0]
+        if len(c):
+            zones.append(((fw // 2 + c[0] - 2.0) / fw, 1.0, 0.0, 1.0))
+        r = np.nonzero(rows[:fh // 2])[0]
+        if len(r):
+            zones.append((0.0, 1.0, 0.0, (r[-1] + 3.0) / fh))
+        r = np.nonzero(rows[fh // 2:])[0]
+        if len(r):
+            zones.append((0.0, 1.0, (fh // 2 + r[0] - 2.0) / fh, 1.0))
+        O = self.planes(out)
+        for p in range(3):
+            P = self.PY if p == 0 else self.PC
+            if maps is not None:
+                M0, M1 = maps[0 if p == 0 else 1]
+            elif p != 2:
+                M0, M1 = self._map(P, Ft0), self._map(P, Ft1)
+            h, w = O[p].shape
+            for fx0, fx1, fy0, fy1 in zones:
+                x0, x1 = max(0, int(fx0 * w)), min(w, int(math.ceil(fx1 * w)))
+                y0, y1 = max(0, int(fy0 * h)), min(h, int(math.ceil(fy1 * h)))
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                m0 = np.ascontiguousarray(M0[y0:y1, x0:x1])
+                m1 = np.ascontiguousarray(M1[y0:y1, x0:x1])
+                o0 = (m0[..., 0] < -0.5) | (m0[..., 0] > w - 0.5) | (m0[..., 1] < -0.5) | (m0[..., 1] > h - 0.5)
+                o1 = (m1[..., 0] < -0.5) | (m1[..., 0] > w - 0.5) | (m1[..., 1] < -0.5) | (m1[..., 1] > h - 0.5)
+                dst = O[p][y0:y1, x0:x1]
+                k = o0 & ~o1
+                if k.any():
+                    dst[k] = cv2.remap(NB[p], m1, None, L, borderMode=R)[k]
+                k = o1 & ~o0
+                if k.any():
+                    dst[k] = cv2.remap(NA[p], m0, None, L, borderMode=R)[k]
+        return ex
+
+    def _garde(self, out, Ft0, Ft1, t, maps=None):
+        if self._s is None or not GARDE:
+            return out
+        ex = self._entrant(out, Ft0, Ft1, maps)
+        sa, sb, NA, NB = self._s
+        L, R = cv2.INTER_LINEAR, cv2.BORDER_REPLICATE
+        wa = cv2.remap(sa, cv2.add(self.grid, Ft0), None, L, borderMode=R)
+        wb = cv2.remap(sb, cv2.add(self.grid, Ft1), None, L, borderMode=R)
+        wb = cv2.add(wb, (cv2.mean(sa)[0] - cv2.mean(sb)[0], 0, 0, 0))      # un fondu ou un flash n'est pas une erreur
+        e0 = cv2.blur(cv2.absdiff(wa, wb), (GARDE_ZONE, GARDE_ZONE))
+        e = e0
+        if ex is not None:                       # bord entrant : déjà traité, ce n'est pas une erreur de mouvement
+            e = e0.copy()
+            e[cv2.dilate(ex.astype(np.uint8), self._gk) > 0] = 0
+        if cv2.minMaxLoc(e)[1] <= GARDE_BAS:
+            return out
+
+        def masque(x):
+            x = cv2.subtract(x.astype(np.float32), GARDE_BAS)
+            x = cv2.min(cv2.max(x * np.float32(1.0 / (GARDE_HAUT - GARDE_BAS)), 0.0), 1.0)
+            return cv2.GaussianBlur(cv2.dilate(x, self._gk), (0, 0), 3.0)
+        m = masque(e)
+        if ex is not None:                       # …sauf s'il touche une zone ratée : c'est le même objet, repris en entier
+            m = cv2.max(m, cv2.min(masque(e0), cv2.dilate(m, self._gk2)))
+        N = NA if t < 0.5 else NB
+        O = self.planes(out)
+        if cv2.mean(m)[0] > GARDE_TOUT:
+            for o, n in zip(O, N):
+                o[:] = n
+            return out
+        hi = float((1 << self.bits) - 1)
+        for o, n in zip(O, N):
+            h, w = o.shape
+            M = cv2.resize(m, (w, h), interpolation=L)
+            if self.bits <= 8:
+                cv2.blendLinear(np.ascontiguousarray(n), o.copy(), M, 1.0 - M + 1e-6, dst=o)
+            else:
+                y = cv2.blendLinear(n.astype(np.float32), o.astype(np.float32), M, 1.0 - M + 1e-6)
+                o[:] = np.clip(y + 0.5, 0, hi).astype(self.dt)
+        return out
+
     def flows(self, sa, sb):
         """Flux A→B et B→A (None si déduit de A→B : préréglages « fwd »)."""
         f01 = self.dis.calc(sa, sb, None)
@@ -1120,7 +1229,11 @@ class FlowInterp:
         PA, PB, m = self._sans_cadre(a, b)
         sa, sb = self.small(PA[0]), self.small(PB[0])
         f01, f10 = self.flows(sa, sb)
-        outs = [self.interp(PA, PB, f01, f10, t) for t in ts]
+        self._s = (sa, sb, PA, PB)
+        try:
+            outs = [self.interp(PA, PB, f01, f10, t) for t in ts]
+        finally:
+            self._s = None
         if m:
             for t, o in zip(ts, outs):
                 self._rend(o, a if t < 0.5 else b, m)
@@ -1156,10 +1269,14 @@ class FlowInterp:
             for t, o in zip(ts, outs):
                 o[:] = np.frombuffer(a if t < 0.5 else b, self.dt, self.size)
             return True
-        for t, o in zip(ts, outs):
-            self.interp(PA, PB, f01, f10, t, o)
-            if m:
-                self._rend(o, a if t < 0.5 else b, m)
+        self._s = (sa, sb, PA, PB)
+        try:
+            for t, o in zip(ts, outs):
+                self.interp(PA, PB, f01, f10, t, o)
+                if m:
+                    self._rend(o, a if t < 0.5 else b, m)
+        finally:
+            self._s = None
         return False
 
     def interp(self, PA, PB, f01, f10, t, out=None):
@@ -1178,8 +1295,10 @@ class FlowInterp:
         if out is None:
             out = np.empty(self.size, self.dt)
         W, H, cw, ch = self.W, self.H, self.cw, self.ch
-        cv2.addWeighted(cv2.remap(PA[0], self._map(self.PY, Ft0), None, L, borderMode=R), 1.0 - t,
-                        cv2.remap(PB[0], self._map(self.PY, Ft1), None, L, borderMode=R), t, 0,
+        Y0 = self._map(self.PY, Ft0)
+        Y1 = self._map(self.PY, Ft1)
+        cv2.addWeighted(cv2.remap(PA[0], Y0, None, L, borderMode=R), 1.0 - t,
+                        cv2.remap(PB[0], Y1, None, L, borderMode=R), t, 0,
                         dst=out[:self.ysz].reshape(H, W))
         C0 = self._map(self.PC, Ft0)
         C1 = self._map(self.PC, Ft1)
@@ -1189,7 +1308,7 @@ class FlowInterp:
                             cv2.remap(PB[p], C1, None, L, borderMode=R), t, 0,
                             dst=out[o:o + self.csz].reshape(ch, cw))
             o += self.csz
-        return out
+        return self._garde(out, Ft0, Ft1, t, ((Y0, Y1), (C0, C1)))
 
 
 class FlowInterpGPU(FlowInterp):
@@ -1225,11 +1344,12 @@ class FlowInterpGPU(FlowInterp):
             os._exit(3)
         if test == "erreur":
             raise cv2.error("erreur OpenCL simulée")
-        PA, PB, m = self._sans_cadre(a, b)                       # 4.3.1 : cadre noir retiré avant le calcul
-        PA = [cv2.UMat(np.ascontiguousarray(p)) for p in PA]
-        PB = [cv2.UMat(np.ascontiguousarray(p)) for p in PB]
+        NA, NB, m = self._sans_cadre(a, b)                       # 4.3.1 : cadre noir retiré avant le calcul
+        PA = [cv2.UMat(np.ascontiguousarray(p)) for p in NA]
+        PB = [cv2.UMat(np.ascontiguousarray(p)) for p in NB]
         sa, sb = self.small(PA[0]), self.small(PB[0])
         f01, f10 = self.flows(sa, sb)
+        self._s = (sa.get(), sb.get(), NA, NB) if GARDE else None   # 4.3.2 : garde-fou local, calculé sur le processeur
         return PA, PB, sa, sb, f01, f10, m
 
     def run(self, a, b, ts):
@@ -1277,7 +1397,7 @@ class FlowInterpGPU(FlowInterp):
                                 cv2.remap(PB[p], C1, None, L, borderMode=R), t, 0)
             out[o:o + self.csz] = X.get().ravel()
             o += self.csz
-        return out
+        return self._garde(out, Ft0.get(), Ft1.get(), t) if self._s is not None else out
 
 
 _WORKER = None
@@ -1287,6 +1407,11 @@ WATCHDOG = float(os.environ.get("FLUID_WATCHDOG", "40"))   # s sans réponse d'u
 CUT_MIN = 9.0         # 4.0 — garde-fou : écart moyen (niveaux 0–255) en dessous duquel on ne soupçonne rien
 CUT_BIG = 34.0        # …sauf écart énorme : alors le garde-fou est consulté même sans changement brusque repéré
 STALL = float(os.environ.get("FLUID_STALL", "120"))   # 4.1 : s sans réponse du décodeur ou de l'encodeur → arrêt forcé
+GARDE = os.environ.get("FLUID_GARDE", "1") != "0"   # 4.3.2 : garde-fou local (0 : comme la 4.3.1)
+GARDE_BAS = 16.0      # …écart (0–255) entre les deux images amenées à l'instant t : en dessous, rien à corriger
+GARDE_HAUT = 30.0     # …au-dessus, l'image d'origine la plus proche remplace entièrement l'image calculée
+GARDE_ZONE = 13       # …côté (points de la grille du flux) de la zone sur laquelle cet écart est moyenné
+GARDE_TOUT = 0.22     # …part de l'image au-delà de laquelle toute l'image est reprise de l'origine
 BORDS = os.environ.get("FLUID_BORDS", "1") != "0"   # 4.3.1 : cadre noir retiré avant le calcul (0 : comme la 4.3.0)
 BORD_NOIR = 20.0      # …ligne ou colonne noire : moyenne sous ce niveau (0–255)
 BORD_MAX_PT = 3.2     # …et aucun point au-dessus de 3,2 fois ce niveau (64)
@@ -1403,7 +1528,7 @@ class FlowInterpPropre(FlowInterp):
                 y += 0.5
                 np.clip(y, 0, hi, out=y)
                 dst[:] = y.astype(self.dt)
-        return out
+        return self._garde(out, Ft0, Ft1, t, (MY, MC))
 
 
 def _winit(W, H, bits, quality, counters=None, n_gpu=0, shm_name=None, fsize=0):

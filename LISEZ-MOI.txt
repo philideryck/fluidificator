@@ -1,4 +1,4 @@
-FLUIDIFICATOR 4.3.1 — supprime les saccades des vidéos (Mac et Windows)
+FLUIDIFICATOR 4.3.2 — supprime les saccades des vidéos (Mac et Windows)
 
 LANCER
   Mac      : double-clic sur « Fluidificator » (ou « Lancer le Fluidificator.command » pour voir le journal)
@@ -23,6 +23,20 @@ CE QUE FAIT LA VERSION 4
   Images manquantes créées par flux optique, sur tous les cœurs ; changements de plan respectés.
   Toutes les pistes son, les sous-titres texte, les chapitres et le titre sont gardés (réglage « Pistes »).
   Avertissements clairs : disque trop petit, vidéo source incomplète ou abîmée.
+
+NOUVEAU DANS LA 4.3.2 : PLUS DE MORCEAUX D'IMAGE ARRACHÉS
+  Quand un objet entre vite dans l'image, en sort ou passe devant un autre (cartes d'un générique, zoom rapide),
+  le mouvement calculé est faux à cet endroit : l'image créée y montrait des morceaux arrachés ou déchirés.
+  - Garde-fou local : les deux images d'origine, amenées à l'instant voulu, doivent se ressembler. Là où elles ne
+    se ressemblent pas, l'image d'origine la plus proche est gardée, avec un raccord progressif. À cet endroit
+    seulement, l'objet avance à la cadence d'origine, mais entier ; le reste de l'image reste fluide. Si plus de
+    22 % de l'image est concerné (zoom très rapide), toute l'image est reprise de l'origine.
+  - Bord de l'image pendant un panoramique : ce qui apparaît n'existe que dans une des deux images d'origine ;
+    seule celle-là est utilisée, au lieu d'un mélange avec le bord répété de l'autre (bord 28 → 31,5 dB).
+  Dans les quatre qualités, y compris « Ultra-propre ». Mesuré sur un générique de 33 s : 125 images sur 1 644
+  retouchées, 0,5 % de la surface en moyenne ; traitement 15 à 30 % plus long sur cette vidéo. Sur la scène de
+  référence des essais : Équilibrée inchangée, Ultra-propre 38,0 → 37,9 dB.
+  Limite connue : un objet qui tourne vite sur lui-même peut encore montrer un contour irrégulier.
 
 NOUVEAU DANS LA 4.3.1 : PLUS DE BANDE SOMBRE AU BORD PENDANT LES MOUVEMENTS DE CAMÉRA
   Beaucoup de vidéos (captures TV, fichiers recadrés) ont un fin liseré noir au bord : 1 à 4 points à gauche, à
@@ -155,7 +169,7 @@ LES FICHIERS
   Lancer le Fluidificator.sh       lanceur Linux
   Mesurer la vitesse (.command / .bat)   banc de mesure de la machine (rapport dans essais/)
   essais/                          essais automatiques (pour les mises à jour)
-  Fluidificator_4.3.1_PC_et_Mac.zip     tout le dossier, à décompresser sur une autre machine
+  Fluidificator_4.3.2_PC_et_Mac.zip     tout le dossier, à décompresser sur une autre machine
 
 NON ESSAYÉ SUR DE VRAIES MACHINES
   Cette version a passé tous ses essais sous Linux (dont la machine virtuelle du Mac), pas encore sous macOS ni

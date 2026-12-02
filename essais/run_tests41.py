@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite d'essais du Fluidificator 4.3.1 (ligne de commande + serveur local).
+"""Suite d'essais du Fluidificator 4.3.2 (ligne de commande + serveur local).
 
     python3 run_tests41.py [chemin/vers/fluidificator.py] [filtre]      ("" pour le chemin par défaut : ../fluidificator.py)
     filtre : texte que le nom de l'essai doit contenir ; plusieurs filtres séparés par | (« 4.1|4.2 »)
@@ -698,6 +698,38 @@ def _():
     assert abs(d1) < 2.5, "bord encore assombri de %.1f niveaux" % -d1
     assert c1 < 6, "liseré d'origine non remis (écart %.1f)" % c1
     return "bord %.1f → %.1f dB, assombrissement %.1f → %.1f niveaux" % (p0, p1, -d0, -d1)
+
+
+# ───────────── 4.3.2 : garde-fou local ─────────────
+@test("4.3.2 · objet qui entre vite par le bord : pas de morceau arraché")
+def _():
+    d = os.path.join(WORK, "garde")
+    os.makedirs(d, exist_ok=True)
+    fond, carte, v50, s25 = (os.path.join(d, n) for n in ("fond.png", "carte.png", "verite50.mp4", "src25.mp4"))
+    ff("-i", truth("verite50"), "-vf", "select='eq(n,20)',gblur=sigma=6", "-frames:v", "1", fond)
+    ff("-i", truth("verite50"), "-vf", "select='eq(n,120)',crop=300:420:500:150,drawbox=t=8:color=white", "-frames:v", "1", carte)
+    ff("-loop", "1", "-framerate", "50", "-i", fond, "-loop", "1", "-framerate", "50", "-i", carte, "-t", "1.6",
+       "-filter_complex", "[0][1]overlay=x='-320+t*2600':y='140+t*120',format=yuv420p", "-c:v", "libx264", "-crf", "10",
+       "-preset", "fast", v50)
+    ff("-i", v50, "-vf", "select='not(mod(n,2))',setpts=N/25/TB", "-r", "25", "-c:v", "libx264", "-crf", "10",
+       "-preset", "fast", s25)
+    V = PS.frames(v50, 1280, 720)
+
+    def pire(A):
+        # pire bloc de 32 points d'une image créée, comparé à ce qu'elle a le droit de montrer : la vérité, ou l'une
+        # des deux images d'origine voisines (repli du garde-fou). Un morceau arraché ne ressemble à aucune des trois.
+        v = []
+        for i in range(5, min(len(A), len(V)) - 5, 2):
+            e = [((A[i] - V[j]) ** 2)[:704].reshape(22, 32, 40, 32).mean((1, 3)) for j in (i, i - 1, i + 1)]
+            v.append(float(np.minimum(np.minimum(e[0], e[1]), e[2]).max()))
+        return 10 * np.log10(255.0 ** 2 / max(1e-6, float(np.mean(v))))
+    res = {}
+    for mode in ("0", "1"):
+        txt, out, rc = fluid(s25, "--fps", "50", "--forcer", env=dict(ENV, FLUID_GARDE=mode))
+        assert rc == 0 and out, txt[-500:]
+        res[mode] = pire(PS.frames(out, 1280, 720))
+    assert res["1"] >= res["0"] + 3, "pire bloc %.1f dB (4.3.1 : %.1f)" % (res["1"], res["0"])
+    return "pire bloc %.1f → %.1f dB" % (res["0"], res["1"])
 
 
 # ───────────── 4.3 : pause, reprise après un arrêt, restes, dépôt sans copie, fin de file ─────────────
