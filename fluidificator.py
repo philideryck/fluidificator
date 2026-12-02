@@ -43,7 +43,7 @@ except Exception:                       # Python sans mémoire partagée : trans
     _shm_mod = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "4.3.2"
+VERSION = "4.3.3"
 APP = "Fluidificator"
 # 4.2 — Fluidificator INDÉPENDANT : identité, dossier de données et ports à lui. Il ne s'ouvre plus sur le moteur de
 # l'Atelier Multimédia, ne sert plus de moteur à ses pages, et l'atelier ne le reconnaît plus (donc ne le ferme plus).
@@ -1116,8 +1116,7 @@ class FlowInterp:
     # Quand un objet entre vite dans l'image (ou en sort, ou passe devant un autre), le mouvement calculé est faux à
     # cet endroit : l'image créée y montrait des morceaux arrachés. Les deux images source, amenées à l'instant t,
     # doivent se ressembler ; là où elles ne se ressemblent pas, on garde l'image d'origine la plus proche (l'objet
-    # avance à la cadence d'origine à cet endroit seulement, entier), avec un raccord progressif. Si plus de
-    # GARDE_TOUT de l'image est concerné (zoom très rapide, flash), toute l'image est reprise de l'origine.
+    # avance à la cadence d'origine à cet endroit seulement, entier), avec un raccord progressif.
     _s = None                                    # (sa, sb, plans A, plans B) de la paire en cours de calcul
 
     def _hors(self, Ft):
@@ -1194,6 +1193,16 @@ class FlowInterp:
             e[cv2.dilate(ex.astype(np.uint8), self._gk) > 0] = 0
         if cv2.minMaxLoc(e)[1] <= GARDE_BAS:
             return out
+        N = NA if t < 0.5 else NB
+        O = self.planes(out)
+        # 4.3.3 : trop d'image ratée, ou une part notable pendant un mouvement d'ensemble très rapide (zoom, volet) :
+        # un rapiéçage se verrait, toute l'image est reprise de l'origine
+        part = cv2.mean(cv2.compare(e, GARDE_BAS, cv2.CMP_GT))[0] / 255.0
+        if part > GARDE_TOUT or (part > GARDE_TOUT_VITE and
+                                 cv2.mean(cv2.magnitude(Ft0[..., 0] - Ft1[..., 0], Ft0[..., 1] - Ft1[..., 1]))[0] > GARDE_VITE * self.fw):
+            for o, n in zip(O, N):
+                o[:] = n
+            return out
 
         def masque(x):
             x = cv2.subtract(x.astype(np.float32), GARDE_BAS)
@@ -1202,12 +1211,6 @@ class FlowInterp:
         m = masque(e)
         if ex is not None:                       # …sauf s'il touche une zone ratée : c'est le même objet, repris en entier
             m = cv2.max(m, cv2.min(masque(e0), cv2.dilate(m, self._gk2)))
-        N = NA if t < 0.5 else NB
-        O = self.planes(out)
-        if cv2.mean(m)[0] > GARDE_TOUT:
-            for o, n in zip(O, N):
-                o[:] = n
-            return out
         hi = float((1 << self.bits) - 1)
         for o, n in zip(O, N):
             h, w = o.shape
@@ -1411,7 +1414,9 @@ GARDE = os.environ.get("FLUID_GARDE", "1") != "0"   # 4.3.2 : garde-fou local (0
 GARDE_BAS = 16.0      # …écart (0–255) entre les deux images amenées à l'instant t : en dessous, rien à corriger
 GARDE_HAUT = 30.0     # …au-dessus, l'image d'origine la plus proche remplace entièrement l'image calculée
 GARDE_ZONE = 13       # …côté (points de la grille du flux) de la zone sur laquelle cet écart est moyenné
-GARDE_TOUT = 0.22     # …part de l'image au-delà de laquelle toute l'image est reprise de l'origine
+GARDE_TOUT = 0.25     # …part de l'image (écart > GARDE_BAS) au-delà de laquelle toute l'image est reprise de l'origine
+GARDE_TOUT_VITE = 0.10   # …ou cette part seulement, si le mouvement moyen dépasse
+GARDE_VITE = 0.04     # …cette fraction de la largeur de l'image entre les deux images d'origine
 BORDS = os.environ.get("FLUID_BORDS", "1") != "0"   # 4.3.1 : cadre noir retiré avant le calcul (0 : comme la 4.3.0)
 BORD_NOIR = 20.0      # …ligne ou colonne noire : moyenne sous ce niveau (0–255)
 BORD_MAX_PT = 3.2     # …et aucun point au-dessus de 3,2 fois ce niveau (64)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite d'essais du Fluidificator 4.3.2 (ligne de commande + serveur local).
+"""Suite d'essais du Fluidificator 4.3.3 (ligne de commande + serveur local).
 
     python3 run_tests41.py [chemin/vers/fluidificator.py] [filtre]      ("" pour le chemin par défaut : ../fluidificator.py)
     filtre : texte que le nom de l'essai doit contenir ; plusieurs filtres séparés par | (« 4.1|4.2 »)
